@@ -9,50 +9,148 @@ struct MailsyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Phase1PlainInboxView()
+            MailsyRootView()
         }
     }
 }
 
-struct Phase1PlainInboxView: View {
-    @State private var viewModel = InboxViewModel(provider: FakeMailProvider())
+private enum Route: Hashable {
+    case reader
+    case settings
+}
+
+struct MailsyRootView: View {
+    @Environment(\.colorScheme) private var systemColorScheme
+    @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider())
     @State private var uiState: InboxUiState = InboxUiState()
+    @State private var path: [Route] = []
+    @State private var showBurnerSheet = false
+    @State private var showNotAvailableSheet = false
+
+    private var activePalette: TidePalette {
+        switch uiState.themeMode {
+        case .dark: return .dark
+        case .light: return .light
+        case .system: return systemColorScheme == .dark ? .dark : .light
+        default: return .dark
+        }
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let account = uiState.activeAccount {
-                    Section("Active Burner") {
-                        Text(account.address)
-                            .font(.system(.subheadline, design: .monospaced))
-                    }
-                }
-                Section("Inbox") {
-                    ForEach(uiState.messages, id: \.id) { message in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(message.from.name)
-                                    .font(.headline)
-                                Spacer()
-                                Text(message.receivedAtLabel)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Text(message.subject)
-                                .font(.subheadline)
-                            Text(message.preview)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if let code = message.detectedCode {
-                                Text("Code: \(code.formatted)")
-                                    .font(.system(.caption, design: .monospaced))
-                            }
+        ZStack(alignment: .bottom) {
+            NavigationStack(path: $path) {
+                HomeView(
+                    state: uiState,
+                    onRefresh: { viewModel.refresh() },
+                    onOpenMessage: { id in
+                        viewModel.openMessage(messageId: id)
+                        path.append(.reader)
+                    },
+                    onOpenSwitcher: { showBurnerSheet = true },
+                    onOpenSettings: { path.append(.settings) }
+                )
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .reader:
+                        if let detail = uiState.selectedMessage {
+                            EmailReaderView(
+                                message: detail,
+                                blockRemoteImagesSetting: uiState.blockRemoteImages,
+                                onBack: {
+                                    viewModel.closeMessage()
+                                    path.removeLast()
+                                },
+                                onToggleUnread: { viewModel.toggleSelectedMessageUnread() },
+                                onDelete: {
+                                    viewModel.deleteSelectedMessage {
+                                        if !path.isEmpty { path.removeLast() }
+                                    }
+                                }
+                            )
                         }
-                        .padding(.vertical, 2)
+                    case .settings:
+                        SettingsView(
+                            state: uiState,
+                            onBack: { path.removeLast() },
+                            onOpenBurners: {
+                                path.removeLast()
+                                showBurnerSheet = true
+                            },
+                            onAddGmailOrImap: { showNotAvailableSheet = true },
+                            onSelectRefreshInterval: { viewModel.setRefreshInterval(interval: $0) },
+                            onToggleBlockRemoteImages: { viewModel.setBlockRemoteImages(block: $0) },
+                            onSelectThemeMode: { viewModel.setThemeMode(mode: $0) },
+                            onToggleRealMailTm: { viewModel.setUseRealMailTm(enabled: $0) }
+                        )
                     }
                 }
             }
-            .navigationTitle("Mailsy")
+
+            if let pending = uiState.pendingDispose {
+                HStack {
+                    Text("Disposed \(pending.account.address)")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(activePalette.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Undo") {
+                        viewModel.undoDispose()
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(activePalette.accentSoft)
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(activePalette.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 18)
+            }
+        }
+        .environment(\.tide, activePalette)
+        .preferredColorScheme(uiState.themeMode == .dark ? .dark : (uiState.themeMode == .light ? .light : nil))
+        .sheet(isPresented: $showBurnerSheet) {
+            BurnerSwitcherSheetView(
+                state: uiState,
+                onDismiss: { showBurnerSheet = false },
+                onCreateBurner: { username, domain in
+                    viewModel.createBurner(username: username, domain: domain) {
+                        showBurnerSheet = false
+                    }
+                },
+                onSelectBurner: { viewModel.selectAccount(accountId: $0) },
+                onDisposeBurner: { viewModel.requestDisposeBurner(account: $0) },
+                onConnectGmailOrImap: {
+                    showBurnerSheet = false
+                    showNotAvailableSheet = true
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            .environment(\.tide, activePalette)
+        }
+        .sheet(isPresented: $showNotAvailableSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Not available yet")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(activePalette.textPrimary)
+                Text("Gmail and IMAP support is planned for a future release. Version 1 focuses on fast disposable burners.")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(activePalette.textSecondary)
+                Button("Got it") { showNotAvailableSheet = false }
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(activePalette.onAccent)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(activePalette.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(activePalette.surfaceCard.ignoresSafeArea())
+            .presentationDetents([.height(220)])
+            .presentationDragIndicator(.visible)
         }
         .task {
             for await next in viewModel.state {

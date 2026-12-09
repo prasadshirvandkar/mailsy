@@ -1,73 +1,175 @@
 package app.mailsy.android
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import app.mailsy.android.theme.LocalTidePalette
+import app.mailsy.android.theme.MailsyTideTheme
+import app.mailsy.android.ui.components.NotAvailableYetSheet
+import app.mailsy.android.ui.screens.BurnerSwitcherSheet
+import app.mailsy.android.ui.screens.EmailReaderScreen
+import app.mailsy.android.ui.screens.HomeScreen
+import app.mailsy.android.ui.screens.SettingsScreen
 import app.mailsy.shared.vm.InboxViewModel
 import org.koin.compose.koinInject
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Phase1PlainInboxScreen()
-            }
+            MailsyRootApp()
         }
     }
 }
 
 @Composable
-private fun Phase1PlainInboxScreen(
+private fun MailsyRootApp(
     viewModel: InboxViewModel = koinInject(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    Scaffold { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Text(
-                    text = "Mailsy · ${state.activeAccount?.address.orEmpty()}",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            items(state.messages, key = { it.id }) { msg ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${msg.from.name} (${msg.receivedAtLabel})",
-                        style = MaterialTheme.typography.titleSmall,
+    var showBurnerSheet by remember { mutableStateOf(false) }
+    var showNotAvailableSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.pendingDispose) {
+        val pending = state.pendingDispose ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "Disposed ${pending.account.address}",
+            actionLabel = "Undo",
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoDispose()
+        }
+    }
+
+    MailsyTideTheme(themeMode = state.themeMode) {
+        val palette = LocalTidePalette.current
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavHost(
+                navController = navController,
+                startDestination = "home",
+            ) {
+                composable("home") {
+                    HomeScreen(
+                        state = state,
+                        onRefresh = { viewModel.refresh() },
+                        onOpenMessage = { id ->
+                            viewModel.openMessage(id)
+                            navController.navigate("reader")
+                        },
+                        onOpenSwitcher = { showBurnerSheet = true },
+                        onOpenSettings = { navController.navigate("settings") },
                     )
-                    Text(text = msg.subject, style = MaterialTheme.typography.bodyMedium)
-                    Text(text = msg.preview, style = MaterialTheme.typography.bodySmall)
-                    msg.detectedCode?.let { code ->
-                        Text(text = "Code: ${code.formatted}", style = MaterialTheme.typography.labelMedium)
+                }
+
+                composable("reader") {
+                    val selected = state.selectedMessage
+                    if (selected != null) {
+                        EmailReaderScreen(
+                            message = selected,
+                            blockRemoteImagesSetting = state.blockRemoteImages,
+                            onBack = {
+                                viewModel.closeMessage()
+                                navController.popBackStack()
+                            },
+                            onToggleUnread = { viewModel.toggleSelectedMessageUnread() },
+                            onDelete = {
+                                viewModel.deleteSelectedMessage {
+                                    navController.popBackStack()
+                                }
+                            },
+                        )
                     }
                 }
+
+                composable("settings") {
+                    SettingsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onOpenBurners = {
+                            navController.popBackStack()
+                            showBurnerSheet = true
+                        },
+                        onAddGmailOrImap = { showNotAvailableSheet = true },
+                        onSelectRefreshInterval = { viewModel.setRefreshInterval(it) },
+                        onToggleBlockRemoteImages = { viewModel.setBlockRemoteImages(it) },
+                        onSelectThemeMode = { viewModel.setThemeMode(it) },
+                        onToggleRealMailTm = { viewModel.setUseRealMailTm(it) },
+                    )
+                }
             }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = palette.surfaceRaised,
+                    contentColor = palette.textPrimary,
+                    actionColor = palette.accentSoft,
+                )
+            }
+        }
+
+        if (showBurnerSheet) {
+            BurnerSwitcherSheet(
+                state = state,
+                onDismiss = { showBurnerSheet = false },
+                onCreateBurner = { username, domain ->
+                    viewModel.createBurner(username, domain) {
+                        showBurnerSheet = false
+                    }
+                },
+                onClearError = { viewModel.clearBurnerError() },
+                onSelectBurner = { viewModel.selectAccount(it) },
+                onDisposeBurner = { viewModel.requestDisposeBurner(it) },
+                onUpdateLabel = { id, label -> viewModel.updateBurnerLabel(id, label) },
+                onConnectGmailOrImap = {
+                    showBurnerSheet = false
+                    showNotAvailableSheet = true
+                },
+            )
+        }
+
+        if (showNotAvailableSheet) {
+            NotAvailableYetSheet(onDismiss = { showNotAvailableSheet = false })
         }
     }
 }

@@ -2,6 +2,7 @@ package app.mailsy.shared.vm
 
 import app.mailsy.shared.data.FakeMailProvider
 import app.mailsy.shared.data.MailProvider
+import app.mailsy.shared.data.MailTmProvider
 import app.mailsy.shared.logic.BurnerNameGenerator
 import app.mailsy.shared.model.AppThemeMode
 import app.mailsy.shared.model.BurnerAccount
@@ -11,13 +12,20 @@ import app.mailsy.shared.model.MessageSummary
 import app.mailsy.shared.model.RefreshInterval
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class PendingDispose(
+    val account: BurnerAccount,
+    val previousIndex: Int,
+)
 
 data class InboxUiState(
     val accounts: List<BurnerAccount> = emptyList(),
@@ -27,21 +35,35 @@ data class InboxUiState(
     val selectedMessage: MessageDetail? = null,
     val isConnected: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isCreatingBurner: Boolean = false,
+    val burnerCreationError: String? = null,
+    val pendingDispose: PendingDispose? = null,
     val errorMessage: String? = null,
     val refreshInterval: RefreshInterval = RefreshInterval.LIVE,
     val blockRemoteImages: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val useRealMailTm: Boolean = false,
 ) {
     val unreadCount: Int
         get() = messages.count { !it.seen }
+
+    val heroCodeMessage: MessageSummary?
+        get() = messages.firstOrNull { !it.seen && it.detectedCode != null }
 }
 
 class InboxViewModel(
-    private val provider: MailProvider,
+    private val fakeProvider: FakeMailProvider = FakeMailProvider(),
+    private val liveProvider: MailTmProvider = MailTmProvider(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     private val _state = MutableStateFlow(InboxUiState())
     val state: StateFlow<InboxUiState> = _state.asStateFlow()
+
+    private var disposeJob: Job? = null
+    private var pollingJob: Job? = null
+
+    private val activeProvider: MailProvider
+        get() = if (_state.value.useRealMailTm) liveProvider else fakeProvider
 
     init {
         loadInitialData()
@@ -51,6 +73,7 @@ class InboxViewModel(
         scope.launch {
             _state.update { it.copy(isRefreshing = true, errorMessage = null) }
             try {
+                val provider = activeProvider
                 val domains = provider.domains()
                 val seeded = if (provider is FakeMailProvider) {
                     provider.seedAccounts()
@@ -69,10 +92,12 @@ class InboxViewModel(
                         activeAccount = active,
                         domains = domains,
                         messages = messages,
+                        selectedMessage = null,
                         isConnected = true,
                         isRefreshing = false,
                     )
                 }
+                restartAutoRefresh()
             } catch (e: Throwable) {
                 _state.update {
                     it.copy(
@@ -90,11 +115,134 @@ class InboxViewModel(
         scope.launch {
             _state.update { it.copy(activeAccount = target, selectedMessage = null, isRefreshing = true) }
             try {
-                val messages = provider.messages(target, page = 1)
-                _state.update { it.copy(messages = messages, isRefreshing = false, errorMessage = null) }
+                val messages = activeProvider.messages(target, page = 1)
+                _state.update {
+                    it.copy(
+                        messages = messages,
+                        isRefreshing = false,
+                        isConnected = true,
+                        errorMessage = null,
+                    )
+                }
             } catch (e: Throwable) {
-                _state.update { it.copy(isRefreshing = false, errorMessage = e.message) }
+                _state.update {
+                    it.copy(
+                        isRefreshing = false,
+                        isConnected = false,
+                        errorMessage = "Can't reach the mail server. Pull down to try again.",
+                    )
+                }
             }
+        }
+    }
+
+    fun createBurner(username: String, domain: MailDomain, onSuccess: () -> Unit = {}) {
+        val clean = username.trim().lowercase()
+        if (!BurnerNameGenerator.isValidUsername(clean)) {
+            _state.update {
+                it.copy(burnerCreationError = "Use lowercase letters, digits, ., _ or - (3–40 chars).")
+            }
+            return
+        }
+        scope.launch {
+            _state.update { it.copy(isCreatingBurner = true, burnerCreationError = null) }
+            try {
+                val created = activeProvider.create(clean, domain)
+                val updatedAccounts = listOf(created) + _state.value.accounts
+                _state.update {
+                    it.copy(
+                        accounts = updatedAccounts,
+                        activeAccount = created,
+                        messages = emptyList(),
+                        selectedMessage = null,
+                        isCreatingBurner = false,
+                        burnerCreationError = null,
+                    )
+                }
+                onSuccess()
+            } catch (e: Throwable) {
+                _state.update {
+                    it.copy(
+                        isCreatingBurner = false,
+                        burnerCreationError = e.message ?: "Could not create burner.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearBurnerError() {
+        _state.update { it.copy(burnerCreationError = null) }
+    }
+
+    fun updateBurnerLabel(accountId: String, newLabel: String?) {
+        val trimmed = newLabel?.trim()?.takeIf { it.isNotEmpty() }
+        _state.update { current ->
+            val updated = current.accounts.map { acc ->
+                if (acc.id == accountId) acc.copy(label = trimmed) else acc
+            }
+            val updatedActive = if (current.activeAccount?.id == accountId) {
+                current.activeAccount.copy(label = trimmed)
+            } else {
+                current.activeAccount
+            }
+            current.copy(accounts = updated, activeAccount = updatedActive)
+        }
+    }
+
+    /**
+     * Immediately removes the burner from UI and schedules remote disposal after 5 seconds.
+     * Calling [undoDispose] within 5 seconds cancels deletion and restores the burner.
+     */
+    fun requestDisposeBurner(account: BurnerAccount) {
+        // Flush any previous pending dispose immediately
+        disposeJob?.cancel()
+        _state.value.pendingDispose?.let { prev ->
+            scope.launch { runCatching { activeProvider.dispose(prev.account) } }
+        }
+
+        val currentAccounts = _state.value.accounts
+        val index = currentAccounts.indexOfFirst { it.id == account.id }.coerceAtLeast(0)
+        val remaining = currentAccounts.filterNot { it.id == account.id }
+
+        _state.update {
+            it.copy(
+                accounts = remaining,
+                pendingDispose = PendingDispose(account = account, previousIndex = index),
+            )
+        }
+
+        if (_state.value.activeAccount?.id == account.id) {
+            if (remaining.isNotEmpty()) {
+                selectAccount(remaining.first().id)
+            } else {
+                // If the last burner goes, create a new random one immediately
+                val domain = _state.value.domains.firstOrNull()
+                if (domain != null) {
+                    createBurner(BurnerNameGenerator.generate(), domain)
+                }
+            }
+        }
+
+        disposeJob = scope.launch {
+            delay(5_000)
+            val pending = _state.value.pendingDispose ?: return@launch
+            _state.update { it.copy(pendingDispose = null) }
+            runCatching { activeProvider.dispose(pending.account) }
+        }
+    }
+
+    fun undoDispose() {
+        disposeJob?.cancel()
+        val pending = _state.value.pendingDispose ?: return
+        val restored = _state.value.accounts.toMutableList()
+        val insertAt = pending.previousIndex.coerceIn(0, restored.size)
+        restored.add(insertAt, pending.account)
+        _state.update {
+            it.copy(
+                accounts = restored,
+                pendingDispose = null,
+            )
         }
     }
 
@@ -103,8 +251,20 @@ class InboxViewModel(
         scope.launch {
             _state.update { it.copy(isRefreshing = true, errorMessage = null) }
             try {
-                val messages = provider.messages(active, page = 1)
-                _state.update { it.copy(messages = messages, isRefreshing = false, isConnected = true) }
+                val messages = activeProvider.messages(active, page = 1)
+                val unread = messages.count { !it.seen }
+                _state.update { current ->
+                    val updatedAccounts = current.accounts.map { acc ->
+                        if (acc.id == active.id) acc.copy(unreadCount = unread) else acc
+                    }
+                    current.copy(
+                        accounts = updatedAccounts,
+                        activeAccount = active.copy(unreadCount = unread),
+                        messages = messages,
+                        isRefreshing = false,
+                        isConnected = true,
+                    )
+                }
             } catch (e: Throwable) {
                 _state.update {
                     it.copy(
@@ -121,13 +281,19 @@ class InboxViewModel(
         val active = _state.value.activeAccount ?: return
         scope.launch {
             try {
-                val detail = provider.message(active, messageId)
+                val detail = activeProvider.message(active, messageId)
                 if (!detail.seen) {
-                    provider.setSeen(active, messageId, seen = true)
+                    activeProvider.setSeen(active, messageId, seen = true)
                 }
-                val updatedMessages = provider.messages(active, page = 1)
-                _state.update {
-                    it.copy(
+                val updatedMessages = activeProvider.messages(active, page = 1)
+                val unread = updatedMessages.count { !it.seen }
+                _state.update { current ->
+                    val updatedAccounts = current.accounts.map { acc ->
+                        if (acc.id == active.id) acc.copy(unreadCount = unread) else acc
+                    }
+                    current.copy(
+                        accounts = updatedAccounts,
+                        activeAccount = active.copy(unreadCount = unread),
                         selectedMessage = detail.copy(seen = true),
                         messages = updatedMessages,
                     )
@@ -138,11 +304,96 @@ class InboxViewModel(
         }
     }
 
+    fun toggleSelectedMessageUnread() {
+        val active = _state.value.activeAccount ?: return
+        val selected = _state.value.selectedMessage ?: return
+        val newSeen = !selected.seen
+        scope.launch {
+            runCatching { activeProvider.setSeen(active, selected.id, seen = newSeen) }
+            val updatedMessages = runCatching { activeProvider.messages(active, page = 1) }
+                .getOrElse { _state.value.messages }
+            val unread = updatedMessages.count { !it.seen }
+            _state.update { current ->
+                val updatedAccounts = current.accounts.map { acc ->
+                    if (acc.id == active.id) acc.copy(unreadCount = unread) else acc
+                }
+                current.copy(
+                    accounts = updatedAccounts,
+                    activeAccount = active.copy(unreadCount = unread),
+                    selectedMessage = selected.copy(seen = newSeen),
+                    messages = updatedMessages,
+                )
+            }
+        }
+    }
+
+    fun deleteSelectedMessage(onDeleted: () -> Unit = {}) {
+        val active = _state.value.activeAccount ?: return
+        val selected = _state.value.selectedMessage ?: return
+        scope.launch {
+            runCatching { activeProvider.delete(active, selected.id) }
+            val updatedMessages = _state.value.messages.filterNot { it.id == selected.id }
+            val unread = updatedMessages.count { !it.seen }
+            _state.update { current ->
+                val updatedAccounts = current.accounts.map { acc ->
+                    if (acc.id == active.id) acc.copy(unreadCount = unread) else acc
+                }
+                current.copy(
+                    accounts = updatedAccounts,
+                    activeAccount = active.copy(unreadCount = unread),
+                    selectedMessage = null,
+                    messages = updatedMessages,
+                )
+            }
+            onDeleted()
+        }
+    }
+
     fun closeMessage() {
         _state.update { it.copy(selectedMessage = null) }
     }
 
+    fun setRefreshInterval(interval: RefreshInterval) {
+        _state.update { it.copy(refreshInterval = interval) }
+        restartAutoRefresh()
+    }
+
+    fun setBlockRemoteImages(block: Boolean) {
+        _state.update { it.copy(blockRemoteImages = block) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun setUseRealMailTm(enabled: Boolean) {
+        if (_state.value.useRealMailTm == enabled) return
+        _state.update { it.copy(useRealMailTm = enabled) }
+        loadInitialData()
+    }
+
+    private fun restartAutoRefresh() {
+        pollingJob?.cancel()
+        val intervalSeconds = when (_state.value.refreshInterval) {
+            RefreshInterval.LIVE -> 10
+            RefreshInterval.FIFTEEN_SECONDS -> 15
+            RefreshInterval.ONE_MINUTE -> 60
+            RefreshInterval.MANUAL -> null
+        } ?: return
+
+        pollingJob = scope.launch {
+            while (true) {
+                delay(intervalSeconds * 1000L)
+                if (_state.value.useRealMailTm) {
+                    refresh()
+                }
+            }
+        }
+    }
+
     fun clear() {
+        disposeJob?.cancel()
+        pollingJob?.cancel()
         scope.cancel()
     }
 }
