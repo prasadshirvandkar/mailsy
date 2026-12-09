@@ -1,0 +1,33 @@
+name: Mailsy
+options:
+  bundleIdPrefix: app.mailsy
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+targets:
+  Mailsy:
+    type: application
+    platform: iOS
+    sources:
+      - path: Mailsy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.mailsy.ios
+        INFOPLIST_KEY_CFBundleDisplayName: Mailsy
+        GENERATE_INFOPLIST_FILE: YES
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-framework"
+          - "Shared"
+    preBuildScripts:
+      - name: Compile Shared KMP Framework
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false
