@@ -13,6 +13,7 @@ struct EmailReaderView: View {
     @State private var isHtmlMode = true
     @State private var imagesAllowed = false
     @State private var copiedCode = false
+    @State private var htmlHeight: CGFloat = 1
 
     var body: some View {
         let shouldBlockImages = blockRemoteImagesSetting && !imagesAllowed
@@ -134,8 +135,8 @@ struct EmailReaderView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(tide.textSecondary)
                         } else if isHtmlMode, let html = message.htmlBody, !html.isEmpty {
-                            SafeHTMLWebView(html: html, blockRemoteImages: shouldBlockImages, isDark: tide.isDark)
-                                .frame(minHeight: 280)
+                            SafeHTMLWebView(html: html, blockRemoteImages: shouldBlockImages, isDark: tide.isDark, contentHeight: $htmlHeight)
+                                .frame(height: htmlHeight)
                         } else {
                             Text(message.textBody)
                                 .font(.system(size: 15))
@@ -202,10 +203,19 @@ struct EmailReaderView: View {
     }
 }
 
+/// Renders an email's HTML at its full content height; the reader's ScrollView does the scrolling.
 private struct SafeHTMLWebView: UIViewRepresentable {
     let html: String
     let blockRemoteImages: Bool
     let isDark: Bool
+    @Binding var contentHeight: CGFloat
+
+    final class Coordinator {
+        var loadedDocument: String?
+        var sizeObservation: NSKeyValueObservation?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -215,6 +225,16 @@ private struct SafeHTMLWebView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
+        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+
+        let height = $contentHeight
+        context.coordinator.sizeObservation = webView.scrollView.observe(\.contentSize, options: [.new]) { _, change in
+            guard let newHeight = change.newValue?.height, newHeight > 0 else { return }
+            DispatchQueue.main.async {
+                if abs(height.wrappedValue - newHeight) > 0.5 { height.wrappedValue = newHeight }
+            }
+        }
         return webView
     }
 
@@ -228,6 +248,16 @@ private struct SafeHTMLWebView: UIViewRepresentable {
         <style>body{margin:0;background:transparent;color:\(fg);font-family:-apple-system,sans-serif;font-size:15px;line-height:1.55;}a{color:#8BD2DC;}img{max-width:100%;height:auto;}</style>
         </head><body>\(html)</body></html>
         """
+        // Height changes re-run this; only reload when the document itself changed.
+        guard wrapped != context.coordinator.loadedDocument else { return }
+        context.coordinator.loadedDocument = wrapped
+        // A web view's content never measures shorter than its frame, so collapse it before
+        // loading to let a shorter document (or one with images now blocked) shrink to fit.
+        DispatchQueue.main.async { contentHeight = 1 }
         webView.loadHTMLString(wrapped, baseURL: nil)
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.sizeObservation?.invalidate()
     }
 }
