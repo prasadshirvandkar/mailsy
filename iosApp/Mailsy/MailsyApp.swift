@@ -29,6 +29,7 @@ private enum Route: Hashable {
 
 struct MailsyRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider(credentialStore: KeychainCredentialStore(), baseUrl: "https://api.mail.tm"), useRealMailTm: startsWithRealMailTm)
     @State private var uiState: InboxUiState = InboxUiState()
     @State private var path: [Route] = []
@@ -114,6 +115,10 @@ struct MailsyRootView: View {
             if !newPath.contains(.reader), uiState.selectedMessage != nil {
                 viewModel.closeMessage()
             }
+        }
+        // Retry a load that failed while the app was in the background or offline.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { viewModel.onAppForeground() }
         }
         .environment(\.tide, activePalette)
         .preferredColorScheme(uiState.themeMode == .dark ? .dark : (uiState.themeMode == .light ? .light : nil))

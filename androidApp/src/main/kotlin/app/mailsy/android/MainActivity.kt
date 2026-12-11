@@ -36,6 +36,8 @@ import app.mailsy.android.ui.screens.EmailReaderScreen
 import app.mailsy.android.ui.screens.HomeScreen
 import app.mailsy.android.ui.screens.SettingsScreen
 import app.mailsy.shared.vm.InboxViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import org.koin.compose.koinInject
 
 class MainActivity : ComponentActivity() {
@@ -56,6 +58,7 @@ private fun MailsyRootApp(
     viewModel: InboxViewModel = koinInject(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAppForeground() }
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
 

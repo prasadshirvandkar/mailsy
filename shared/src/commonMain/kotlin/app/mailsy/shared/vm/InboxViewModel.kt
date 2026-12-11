@@ -173,7 +173,7 @@ class InboxViewModel(
         scope.launch {
             _state.update { it.copy(isCreatingBurner = true, burnerCreationError = null) }
             try {
-                val created = activeProvider.create(clean, domain)
+                val created = activeProvider.create(clean, resolveDomain(domain))
                 val updatedAccounts = listOf(created) + _state.value.accounts
                 _state.update {
                     it.copy(
@@ -195,6 +195,19 @@ class InboxViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * The sheet may hold a placeholder domain if domains never loaded. Use the provider's own list,
+     * loading it now if needed, so a burner is never requested on a domain the server doesn't offer.
+     */
+    private suspend fun resolveDomain(requested: MailDomain): MailDomain {
+        val known = _state.value.domains.ifEmpty {
+            activeProvider.domains().also { loaded -> _state.update { it.copy(domains = loaded) } }
+        }
+        return known.firstOrNull { it.domain == requested.domain }
+            ?: known.firstOrNull()
+            ?: throw IllegalStateException("Can't reach the mail server. Pull down to try again.")
     }
 
     fun clearBurnerError() {
@@ -276,7 +289,9 @@ class InboxViewModel(
     }
 
     fun refresh() {
-        val active = _state.value.activeAccount ?: return
+        // If the first load never finished (offline at launch, phone asleep), there is no burner
+        // to refresh yet: start over instead of doing nothing.
+        val active = _state.value.activeAccount ?: return loadInitialData()
         scope.launch {
             _state.update { it.copy(isRefreshing = true, errorMessage = null) }
             try {
@@ -393,6 +408,13 @@ class InboxViewModel(
 
     fun setThemeMode(mode: AppThemeMode) {
         _state.update { it.copy(themeMode = mode) }
+    }
+
+    /** Call when the app comes back to the foreground: retries if the last load failed. */
+    fun onAppForeground() {
+        val current = _state.value
+        if (current.isRefreshing) return
+        if (current.activeAccount == null || !current.isConnected) refresh()
     }
 
     fun setUseRealMailTm(enabled: Boolean) {
