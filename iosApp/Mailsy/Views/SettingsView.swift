@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.tide) private var tide
     let state: InboxUiState
-    let onBack: () -> Void
     let onOpenBurners: () -> Void
     let onAddGmailOrImap: () -> Void
     let onSelectRefreshInterval: (RefreshInterval) -> Void
@@ -14,23 +13,6 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(tide.textPrimary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-
-                Text("Settings")
-                    .font(.system(size: 23, weight: .bold))
-                    .foregroundStyle(tide.textPrimary)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     // Connected accounts
@@ -204,10 +186,12 @@ struct SettingsView: View {
                     .padding(.bottom, 24)
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 8)
             }
         }
         .background(tide.background.ignoresSafeArea())
-        .navigationBarBackButtonHidden(true)
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.large)
     }
 
     @ViewBuilder

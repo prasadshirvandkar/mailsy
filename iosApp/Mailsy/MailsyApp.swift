@@ -14,6 +14,14 @@ struct MailsyApp: App {
     }
 }
 
+/// Real devices talk to api.mail.tm from launch; the simulator keeps the sample inbox.
+/// Either can be switched in Settings.
+#if targetEnvironment(simulator)
+private let startsWithRealMailTm = false
+#else
+private let startsWithRealMailTm = true
+#endif
+
 private enum Route: Hashable {
     case reader
     case settings
@@ -21,7 +29,7 @@ private enum Route: Hashable {
 
 struct MailsyRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
-    @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider())
+    @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider(), useRealMailTm: startsWithRealMailTm)
     @State private var uiState: InboxUiState = InboxUiState()
     @State private var path: [Route] = []
     @State private var showBurnerSheet = false
@@ -49,6 +57,7 @@ struct MailsyRootView: View {
                     onOpenSwitcher: { showBurnerSheet = true },
                     onOpenSettings: { path.append(.settings) }
                 )
+                .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .reader:
@@ -56,10 +65,6 @@ struct MailsyRootView: View {
                             EmailReaderView(
                                 message: detail,
                                 blockRemoteImagesSetting: uiState.blockRemoteImages,
-                                onBack: {
-                                    viewModel.closeMessage()
-                                    path.removeLast()
-                                },
                                 onToggleUnread: { viewModel.toggleSelectedMessageUnread() },
                                 onDelete: {
                                     viewModel.deleteSelectedMessage {
@@ -71,11 +76,7 @@ struct MailsyRootView: View {
                     case .settings:
                         SettingsView(
                             state: uiState,
-                            onBack: { path.removeLast() },
-                            onOpenBurners: {
-                                path.removeLast()
-                                showBurnerSheet = true
-                            },
+                            onOpenBurners: { showBurnerSheet = true },
                             onAddGmailOrImap: { showNotAvailableSheet = true },
                             onSelectRefreshInterval: { viewModel.setRefreshInterval(interval: $0) },
                             onToggleBlockRemoteImages: { viewModel.setBlockRemoteImages(block: $0) },
@@ -105,6 +106,13 @@ struct MailsyRootView: View {
                 .background(activePalette.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 18)
+            }
+        }
+        .tint(activePalette.textPrimary)
+        // Covers the back button, the edge swipe and the delete pop alike.
+        .onChange(of: path) { _, newPath in
+            if !newPath.contains(.reader), uiState.selectedMessage != nil {
+                viewModel.closeMessage()
             }
         }
         .environment(\.tide, activePalette)

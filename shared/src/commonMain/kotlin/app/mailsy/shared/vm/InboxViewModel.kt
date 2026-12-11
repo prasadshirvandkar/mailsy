@@ -44,6 +44,9 @@ data class InboxUiState(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val useRealMailTm: Boolean = false,
 ) {
+    /** Swift can't see Kotlin default arguments; this gives it `InboxUiState()`. */
+    constructor() : this(accounts = emptyList())
+
     val unreadCount: Int
         get() = messages.count { !it.seen }
 
@@ -55,8 +58,18 @@ class InboxViewModel(
     private val fakeProvider: FakeMailProvider = FakeMailProvider(),
     private val liveProvider: MailTmProvider = MailTmProvider(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    startWithRealMailTm: Boolean = false,
 ) {
-    private val _state = MutableStateFlow(InboxUiState())
+    /** Swift can't see Kotlin default arguments or build a CoroutineScope; this is its entry point. */
+    constructor(fakeProvider: FakeMailProvider, liveProvider: MailTmProvider, useRealMailTm: Boolean) :
+        this(
+            fakeProvider,
+            liveProvider,
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            startWithRealMailTm = useRealMailTm,
+        )
+
+    private val _state = MutableStateFlow(InboxUiState(useRealMailTm = startWithRealMailTm))
     val state: StateFlow<InboxUiState> = _state.asStateFlow()
 
     private var disposeJob: Job? = null

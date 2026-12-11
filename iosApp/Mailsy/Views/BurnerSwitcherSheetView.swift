@@ -20,7 +20,7 @@ struct BurnerSwitcherSheetView: View {
             Text("New burner")
                 .font(.system(size: 21, weight: .bold))
                 .foregroundStyle(tide.textPrimary)
-                .padding(.top, 8)
+                .padding(.top, 28)
 
             // Split username + @domain input
             HStack(spacing: 0) {

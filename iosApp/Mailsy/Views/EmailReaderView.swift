@@ -7,7 +7,6 @@ struct EmailReaderView: View {
     @Environment(\.tide) private var tide
     let message: MessageDetail
     let blockRemoteImagesSetting: Bool
-    let onBack: () -> Void
     let onToggleUnread: () -> Void
     let onDelete: () -> Void
 
@@ -20,49 +19,6 @@ struct EmailReaderView: View {
         let showRemoteImagesBar = isHtmlMode && message.hasRemoteImages && shouldBlockImages
 
         VStack(spacing: 0) {
-            // Top bar: <  | [HTML | Text] | unread + trash
-            HStack {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(tide.textPrimary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                HStack(spacing: 2) {
-                    segmentButton("HTML", selected: isHtmlMode) { isHtmlMode = true }
-                    segmentButton("Text", selected: !isHtmlMode) { isHtmlMode = false }
-                }
-                .padding(3)
-                .background(tide.surfaceCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tide.border, lineWidth: 1))
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Button(action: onToggleUnread) {
-                        Image(systemName: "envelope.badge")
-                            .font(.system(size: 17))
-                            .foregroundStyle(tide.textPrimary)
-                            .frame(width: 40, height: 44)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button(action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 17))
-                            .foregroundStyle(tide.textPrimary)
-                            .frame(width: 40, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let code = message.detectedCode {
@@ -222,18 +178,27 @@ struct EmailReaderView: View {
             }
         }
         .background(tide.background.ignoresSafeArea())
-        .navigationBarBackButtonHidden(true)
-    }
-
-    private func segmentButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? tide.textPrimary : tide.textSecondary)
-                .frame(width: 68, height: 34)
-                .background(selected ? tide.surfaceSelected : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Format", selection: $isHtmlMode) {
+                    Text("HTML").tag(true)
+                    Text("Text").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button(action: onToggleUnread) {
+                    Image(systemName: "envelope.badge")
+                }
+                .accessibilityLabel(message.seen ? "Mark as unread" : "Mark as read")
+                Button(role: .destructive, action: onDelete) {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Delete")
+            }
         }
-        .buttonStyle(.plain)
     }
 }
 

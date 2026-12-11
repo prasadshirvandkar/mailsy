@@ -19,6 +19,9 @@ object BurnerNameGenerator {
 
     private val validUsernameRegex = Regex("^[a-z0-9._-]+$")
 
+    /** Swift can't see Kotlin default arguments; this gives it `generate()`. */
+    fun generate(): String = generate(Random.Default)
+
     fun generate(random: Random = Random.Default): String {
         val adj = adjectives[random.nextInt(adjectives.size)]
         val noun = nouns[random.nextInt(nouns.size)]

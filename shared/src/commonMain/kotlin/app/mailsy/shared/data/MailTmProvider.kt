@@ -63,6 +63,9 @@ class MailTmProvider(
     private val credentialStore: CredentialStore = InMemoryCredentialStore(),
     private val baseUrl: String = "https://api.mail.tm",
 ) : MailProvider {
+    /** Swift can't see Kotlin default arguments; this gives it `MailTmProvider()`. */
+    constructor() : this(InMemoryCredentialStore())
+
 
     private val json = Json {
         ignoreUnknownKeys = true
