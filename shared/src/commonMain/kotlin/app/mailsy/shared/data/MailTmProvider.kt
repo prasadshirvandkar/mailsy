@@ -20,6 +20,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -31,27 +32,36 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
+/**
+ * Where mail.tm burner logins live. A persistent implementation (the iOS Keychain one)
+ * is what lets burners survive an app restart.
+ */
 interface CredentialStore {
     fun saveCredentials(accountId: String, address: String, password: String, token: String)
     fun getToken(accountId: String): String?
     fun getPassword(accountId: String): String?
+    fun getAddress(accountId: String): String?
+
+    /** Every saved burner's account id, newest first. */
+    fun accountIds(): List<String>
     fun deleteCredentials(accountId: String)
 }
 
 class InMemoryCredentialStore : CredentialStore {
-    private val passwords = mutableMapOf<String, String>()
-    private val tokens = mutableMapOf<String, String>()
+    private class Entry(val address: String, val password: String, val token: String)
+
+    private val entries = LinkedHashMap<String, Entry>()
 
     override fun saveCredentials(accountId: String, address: String, password: String, token: String) {
-        passwords[accountId] = password
-        tokens[accountId] = token
+        entries[accountId] = Entry(address, password, token)
     }
 
-    override fun getToken(accountId: String): String? = tokens[accountId]
-    override fun getPassword(accountId: String): String? = passwords[accountId]
+    override fun getToken(accountId: String): String? = entries[accountId]?.token
+    override fun getPassword(accountId: String): String? = entries[accountId]?.password
+    override fun getAddress(accountId: String): String? = entries[accountId]?.address
+    override fun accountIds(): List<String> = entries.keys.reversed()
     override fun deleteCredentials(accountId: String) {
-        passwords.remove(accountId)
-        tokens.remove(accountId)
+        entries.remove(accountId)
     }
 }
 
@@ -206,6 +216,38 @@ class MailTmProvider(
             createdAtEpochMs = 0L,
             unreadCount = 0,
         )
+    }
+
+    /**
+     * Burners saved by earlier launches, newest first. Each one logs in again with its stored
+     * password for a fresh token. One mail.tm no longer recognises is forgotten; one that can't
+     * be reached right now is kept with its old token.
+     */
+    suspend fun restoreAccounts(): List<BurnerAccount> = credentialStore.accountIds().mapNotNull { id ->
+        val address = credentialStore.getAddress(id) ?: return@mapNotNull null
+        val password = credentialStore.getPassword(id) ?: return@mapNotNull null
+        val tokenResp = try {
+            rateLimited<TokenDto> {
+                client.post("$baseUrl/token") {
+                    contentType(ContentType.Application.Json)
+                    setBody(AccountRequest(address = address, password = password))
+                }
+            }
+        } catch (e: Throwable) {
+            null
+        }
+        when {
+            tokenResp == null -> Unit
+            tokenResp.status == HttpStatusCode.Unauthorized -> {
+                credentialStore.deleteCredentials(id)
+                return@mapNotNull null
+            }
+            tokenResp.status.isSuccess() -> {
+                val fresh: TokenDto = tokenResp.body()
+                credentialStore.saveCredentials(id, address, password, fresh.token)
+            }
+        }
+        BurnerAccount(id = id, address = address, label = null, createdAtEpochMs = 0L, unreadCount = 0)
     }
 
     override suspend fun dispose(account: BurnerAccount) {

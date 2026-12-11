@@ -88,10 +88,10 @@ class InboxViewModel(
             try {
                 val provider = activeProvider
                 val domains = provider.domains()
-                val seeded = if (provider is FakeMailProvider) {
-                    provider.seedAccounts()
-                } else {
-                    emptyList()
+                val seeded = when (provider) {
+                    is FakeMailProvider -> provider.seedAccounts()
+                    is MailTmProvider -> provider.restoreAccounts()
+                    else -> emptyList()
                 }
                 val active = seeded.firstOrNull() ?: run {
                     val domain = domains.first()

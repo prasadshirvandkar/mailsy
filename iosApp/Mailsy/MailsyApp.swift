@@ -29,7 +29,7 @@ private enum Route: Hashable {
 
 struct MailsyRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
-    @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider(), useRealMailTm: startsWithRealMailTm)
+    @State private var viewModel = InboxViewModel(fakeProvider: FakeMailProvider(), liveProvider: MailTmProvider(credentialStore: KeychainCredentialStore(), baseUrl: "https://api.mail.tm"), useRealMailTm: startsWithRealMailTm)
     @State private var uiState: InboxUiState = InboxUiState()
     @State private var path: [Route] = []
     @State private var showBurnerSheet = false
