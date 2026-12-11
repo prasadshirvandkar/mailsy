@@ -15,11 +15,33 @@ final class KeychainCredentialStore: NSObject, CredentialStore {
         var password: String
         var token: String
         var createdAt: Date
+        var label: String?
     }
 
     func saveCredentials(accountId: String, address: String, password: String, token: String) {
-        let createdAt = read(accountId)?.createdAt ?? Date()
-        let entry = Entry(address: address, password: password, token: token, createdAt: createdAt)
+        let existing = read(accountId)
+        let entry = Entry(
+            address: address,
+            password: password,
+            token: token,
+            createdAt: existing?.createdAt ?? Date(),
+            label: existing?.label
+        )
+        write(entry, for: accountId)
+    }
+
+    func getToken(accountId: String) -> String? { read(accountId)?.token }
+    func getPassword(accountId: String) -> String? { read(accountId)?.password }
+    func getAddress(accountId: String) -> String? { read(accountId)?.address }
+    func getLabel(accountId: String) -> String? { read(accountId)?.label }
+
+    func saveLabel(accountId: String, label: String?) {
+        guard var entry = read(accountId) else { return }
+        entry.label = label
+        write(entry, for: accountId)
+    }
+
+    private func write(_ entry: Entry, for accountId: String) {
         guard let data = try? JSONEncoder().encode(entry) else { return }
 
         let query = itemQuery(accountId)
@@ -31,10 +53,6 @@ final class KeychainCredentialStore: NSObject, CredentialStore {
             SecItemAdd(add as CFDictionary, nil)
         }
     }
-
-    func getToken(accountId: String) -> String? { read(accountId)?.token }
-    func getPassword(accountId: String) -> String? { read(accountId)?.password }
-    func getAddress(accountId: String) -> String? { read(accountId)?.address }
 
     func accountIds() -> [String] {
         let query: [String: Any] = [

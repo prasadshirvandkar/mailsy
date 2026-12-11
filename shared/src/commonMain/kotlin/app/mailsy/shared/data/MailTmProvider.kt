@@ -41,6 +41,10 @@ interface CredentialStore {
     fun getToken(accountId: String): String?
     fun getPassword(accountId: String): String?
     fun getAddress(accountId: String): String?
+    fun getLabel(accountId: String): String?
+
+    /** Sets or clears (null) a saved burner's label; does nothing for an unknown burner. */
+    fun saveLabel(accountId: String, label: String?)
 
     /** Every saved burner's account id, newest first. */
     fun accountIds(): List<String>
@@ -48,17 +52,21 @@ interface CredentialStore {
 }
 
 class InMemoryCredentialStore : CredentialStore {
-    private class Entry(val address: String, val password: String, val token: String)
+    private class Entry(val address: String, val password: String, val token: String, var label: String? = null)
 
     private val entries = LinkedHashMap<String, Entry>()
 
     override fun saveCredentials(accountId: String, address: String, password: String, token: String) {
-        entries[accountId] = Entry(address, password, token)
+        entries[accountId] = Entry(address, password, token, entries[accountId]?.label)
     }
 
     override fun getToken(accountId: String): String? = entries[accountId]?.token
     override fun getPassword(accountId: String): String? = entries[accountId]?.password
     override fun getAddress(accountId: String): String? = entries[accountId]?.address
+    override fun getLabel(accountId: String): String? = entries[accountId]?.label
+    override fun saveLabel(accountId: String, label: String?) {
+        entries[accountId]?.label = label
+    }
     override fun accountIds(): List<String> = entries.keys.reversed()
     override fun deleteCredentials(accountId: String) {
         entries.remove(accountId)
@@ -247,8 +255,16 @@ class MailTmProvider(
                 credentialStore.saveCredentials(id, address, password, fresh.token)
             }
         }
-        BurnerAccount(id = id, address = address, label = null, createdAtEpochMs = 0L, unreadCount = 0)
+        BurnerAccount(
+            id = id,
+            address = address,
+            label = credentialStore.getLabel(id),
+            createdAtEpochMs = 0L,
+            unreadCount = 0,
+        )
     }
+
+    fun saveLabel(accountId: String, label: String?) = credentialStore.saveLabel(accountId, label)
 
     override suspend fun dispose(account: BurnerAccount) {
         val token = credentialStore.getToken(account.id) ?: return

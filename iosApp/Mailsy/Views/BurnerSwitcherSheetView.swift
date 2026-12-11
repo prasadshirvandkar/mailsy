@@ -8,10 +8,13 @@ struct BurnerSwitcherSheetView: View {
     let onCreateBurner: (String, MailDomain) -> Void
     let onSelectBurner: (String) -> Void
     let onDisposeBurner: (BurnerAccount) -> Void
+    let onRenameBurner: (String, String?) -> Void
     let onConnectGmailOrImap: () -> Void
 
     @State private var username = "loud.heron63"
     @State private var selectedDomain: MailDomain?
+    @State private var renaming: BurnerAccount?
+    @State private var draftLabel = ""
 
     var body: some View {
         let currentDomain = selectedDomain ?? state.domains.first ?? MailDomain(id: "d1", domain: "mailsy.app", isActive: true)
@@ -145,6 +148,20 @@ struct BurnerSwitcherSheetView: View {
                         }
                         .tint(Color(hex: 0xB3343C))
                     }
+                    .swipeActions(edge: .leading) {
+                        Button { startRename(account) } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        .tint(tide.accent)
+                    }
+                    .contextMenu {
+                        Button { startRename(account) } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) { onDisposeBurner(account) } label: {
+                            Label("Dispose", systemImage: "trash")
+                        }
+                    }
                 }
             }
             .listStyle(.plain)
@@ -172,5 +189,21 @@ struct BurnerSwitcherSheetView: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
         .background(tide.surfaceCard.ignoresSafeArea())
+        .alert(
+            "Rename burner",
+            isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+            presenting: renaming
+        ) { account in
+            TextField("Label", text: $draftLabel)
+            Button("Save") { onRenameBurner(account.id, draftLabel) }
+            Button("Cancel", role: .cancel) {}
+        } message: { account in
+            Text(account.address)
+        }
+    }
+
+    private func startRename(_ account: BurnerAccount) {
+        draftLabel = account.label ?? ""
+        renaming = account
     }
 }

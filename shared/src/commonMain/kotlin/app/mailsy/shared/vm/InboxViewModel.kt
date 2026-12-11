@@ -201,6 +201,9 @@ class InboxViewModel(
             }
             current.copy(accounts = updated, activeAccount = updatedActive)
         }
+        if (_state.value.useRealMailTm) {
+            liveProvider.saveLabel(accountId, trimmed)
+        }
     }
 
     /**

@@ -128,6 +128,7 @@ struct MailsyRootView: View {
                 },
                 onSelectBurner: { viewModel.selectAccount(accountId: $0) },
                 onDisposeBurner: { viewModel.requestDisposeBurner(account: $0) },
+                onRenameBurner: { viewModel.updateBurnerLabel(accountId: $0, newLabel: $1) },
                 onConnectGmailOrImap: {
                     showBurnerSheet = false
                     showNotAvailableSheet = true
