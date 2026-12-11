@@ -93,6 +93,8 @@ class MailTmProvider(
     private val client = HttpClient {
         install(ContentNegotiation) {
             json(json)
+            // mail.tm (API Platform / Hydra) answers with application/ld+json, not application/json.
+            json(json, contentType = ContentType("application", "ld+json"))
         }
     }
 
@@ -208,14 +210,19 @@ class MailTmProvider(
         }
         val created: AccountDto = createResp.body()
 
+        // mail.tm normalises the address (it drops dots from the local part), so log in with
+        // the address it hands back rather than the one we asked for.
         val tokenResp = rateLimited<TokenDto> {
             client.post("$baseUrl/token") {
                 contentType(ContentType.Application.Json)
-                setBody(AccountRequest(address = address, password = password))
+                setBody(AccountRequest(address = created.address, password = password))
             }
         }
+        if (!tokenResp.status.isSuccess()) {
+            throw IllegalStateException("Can't reach the mail server. Pull down to try again.")
+        }
         val tokenDto: TokenDto = tokenResp.body()
-        credentialStore.saveCredentials(created.id, address, password, tokenDto.token)
+        credentialStore.saveCredentials(created.id, created.address, password, tokenDto.token)
 
         return BurnerAccount(
             id = created.id,

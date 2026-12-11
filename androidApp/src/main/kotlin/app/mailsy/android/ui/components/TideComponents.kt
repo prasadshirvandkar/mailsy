@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -120,8 +121,12 @@ fun ListeningDot(
     }
 }
 
+/**
+ * Floating address bar pinned above the navigation bar, like a tab bar: the burner pill opens
+ * the switcher, then copy (only when there's mail to show) and settings as round buttons.
+ */
 @Composable
-fun TopAddressBar(
+fun FloatingAddressBar(
     address: String,
     unreadCount: Int,
     isConnected: Boolean,
@@ -141,24 +146,26 @@ fun TopAddressBar(
         targetValue = if (copied) palette.onLive else palette.onAccent,
         label = "copy-tint",
     )
+    val barShadow = Modifier.shadow(elevation = 14.dp, shape = CircleShape, clip = false)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Address selector pill
         Row(
             modifier = Modifier
-                .weight(1f, fill = showCopyButton)
-                .height(48.dp)
+                .weight(1f)
+                .height(52.dp)
+                .then(barShadow)
                 .clip(CircleShape)
-                .background(palette.surfaceCard)
+                .background(palette.surfaceRaised)
                 .border(1.dp, palette.border, CircleShape)
                 .clickable(onClick = onOpenSwitcher)
-                .padding(start = 12.dp, end = 12.dp),
+                .padding(start = 16.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -172,7 +179,7 @@ fun TopAddressBar(
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
 
             if (unreadCount > 0 && showCopyButton) {
@@ -193,22 +200,19 @@ fun TopAddressBar(
             }
 
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                imageVector = Icons.Rounded.KeyboardArrowUp,
                 contentDescription = "Switch burner",
                 tint = palette.textSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
-        }
-
-        if (!showCopyButton) {
-            Spacer(modifier = Modifier.weight(1f))
         }
 
         if (showCopyButton) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(52.dp)
+                    .then(barShadow)
+                    .clip(CircleShape)
                     .background(copyBg)
                     .clickable(onClick = onCopyAddress),
                 contentAlignment = Alignment.Center,
@@ -224,15 +228,18 @@ fun TopAddressBar(
 
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(52.dp)
+                .then(barShadow)
                 .clip(CircleShape)
+                .background(palette.surfaceRaised)
+                .border(1.dp, palette.border, CircleShape)
                 .clickable(onClick = onOpenSettings),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Tune,
                 contentDescription = "Settings",
-                tint = palette.textSecondary,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }

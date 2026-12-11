@@ -82,6 +82,22 @@ class InboxViewModel(
         loadInitialData()
     }
 
+    /**
+     * mail.tm now and then refuses a generated username (HTTP 422), and nothing is created when
+     * it does, so the automatic first burner tries a couple of fresh names before giving up.
+     */
+    private suspend fun createFirstBurner(provider: MailProvider, domain: MailDomain): BurnerAccount {
+        var lastError: Throwable? = null
+        repeat(3) {
+            try {
+                return provider.create(BurnerNameGenerator.generate(), domain)
+            } catch (e: IllegalStateException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("Couldn't create a burner.")
+    }
+
     private fun loadInitialData() {
         scope.launch {
             _state.update { it.copy(isRefreshing = true, errorMessage = null) }
@@ -93,10 +109,7 @@ class InboxViewModel(
                     is MailTmProvider -> provider.restoreAccounts()
                     else -> emptyList()
                 }
-                val active = seeded.firstOrNull() ?: run {
-                    val domain = domains.first()
-                    provider.create(BurnerNameGenerator.generate(), domain)
-                }
+                val active = seeded.firstOrNull() ?: createFirstBurner(provider, domains.first())
                 val accounts = if (seeded.isNotEmpty()) seeded else listOf(active)
                 val messages = provider.messages(active, page = 1)
                 _state.update {

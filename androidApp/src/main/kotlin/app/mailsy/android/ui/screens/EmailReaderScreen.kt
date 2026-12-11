@@ -570,12 +570,19 @@ private fun SafeEmailWebView(
         </html>
     """.trimIndent()
 
+    // No fixed height: the WebView measures itself to its content (and re-measures when images
+    // arrive), so the email body is exactly as tall as the email and the screen does the scrolling.
     AndroidView(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(320.dp),
+        modifier = Modifier.fillMaxWidth(),
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = android.view.View.OVER_SCROLL_NEVER
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
@@ -595,7 +602,11 @@ private fun SafeEmailWebView(
         update = { webView ->
             webView.settings.loadsImagesAutomatically = !blockRemoteImages
             webView.settings.blockNetworkImage = blockRemoteImages
-            webView.loadDataWithBaseURL(null, wrapped, "text/html", "utf-8", null)
+            // Reload only when the document changes, not on every recomposition.
+            if (webView.tag != wrapped) {
+                webView.tag = wrapped
+                webView.loadDataWithBaseURL(null, wrapped, "text/html", "utf-8", null)
+            }
         },
     )
 }

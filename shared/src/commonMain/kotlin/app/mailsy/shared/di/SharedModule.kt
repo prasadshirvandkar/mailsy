@@ -13,9 +13,10 @@ val sharedModule = module {
     single { InboxViewModel(fakeProvider = get(), liveProvider = get()) }
 }
 
+/** Platform modules passed in [appDeclaration] load after [sharedModule], so they can override it. */
 fun initKoin(appDeclaration: KoinAppDeclaration = {}) = startKoin {
-    appDeclaration()
     modules(sharedModule)
+    appDeclaration()
 }
 
 /** Convenience entry point for Swift / iOS. */

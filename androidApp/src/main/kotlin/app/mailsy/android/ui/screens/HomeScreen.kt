@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.sp
 import app.mailsy.android.theme.LocalTidePalette
 import app.mailsy.android.ui.components.ListeningDot
 import app.mailsy.android.ui.components.TideAvatar
-import app.mailsy.android.ui.components.TopAddressBar
+import app.mailsy.android.ui.components.FloatingAddressBar
 import app.mailsy.shared.model.MessageSummary
 import app.mailsy.shared.vm.InboxUiState
 import kotlinx.coroutines.delay
@@ -92,115 +92,119 @@ fun HomeScreen(
     val activeAddress = state.activeAccount?.address.orEmpty()
     val isEmpty = state.messages.isEmpty()
 
-    Column(
+    val copyAddress = {
+        if (activeAddress.isNotEmpty()) {
+            clipboard.setText(AnnotatedString(activeAddress))
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            copiedAddress = true
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
-            .statusBarsPadding(),
+            .background(palette.background),
     ) {
-        TopAddressBar(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            if (isEmpty) {
+                EmptyInboxContent(
+                    address = activeAddress,
+                    isConnected = state.isConnected,
+                    copied = copiedAddress,
+                    onNewBurner = onOpenSwitcher,
+                    onCopyAddress = copyAddress,
+                )
+            } else {
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val hero = state.heroCodeMessage
+                    val remaining = if (hero != null) {
+                        state.messages.filterNot { it.id == hero.id }
+                    } else {
+                        state.messages
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 104.dp),
+                    ) {
+                        // "Inbox" + "3 unread" header row
+                        item(key = "inbox-header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .padding(top = 16.dp, bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Inbox",
+                                    color = palette.textPrimary,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (state.unreadCount > 0) {
+                                    Text(
+                                        text = "${state.unreadCount} unread",
+                                        color = palette.textSecondary,
+                                        fontSize = 13.5.sp,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (hero != null) {
+                            item(key = "hero-${hero.id}") {
+                                HeroCodeEmailCard(
+                                    message = hero,
+                                    copied = copiedCodeId == hero.id,
+                                    onOpen = { onOpenMessage(hero.id) },
+                                    onCopyCode = {
+                                        hero.detectedCode?.let { code ->
+                                            clipboard.setText(AnnotatedString(code.raw))
+                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            copiedCodeId = hero.id
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .padding(horizontal = 14.dp)
+                                        .padding(bottom = 12.dp),
+                                )
+                            }
+                        }
+
+                        items(remaining, key = { it.id }) { msg ->
+                            InboxEmailRow(
+                                message = msg,
+                                onClick = { onOpenMessage(msg.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        FloatingAddressBar(
             address = activeAddress,
             unreadCount = state.unreadCount,
             isConnected = state.isConnected,
             showCopyButton = !isEmpty,
             copied = copiedAddress,
             onOpenSwitcher = onOpenSwitcher,
-            onCopyAddress = {
-                if (activeAddress.isNotEmpty()) {
-                    clipboard.setText(AnnotatedString(activeAddress))
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    copiedAddress = true
-                }
-            },
+            onCopyAddress = copyAddress,
             onOpenSettings = onOpenSettings,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
         )
-
-        if (isEmpty) {
-            EmptyInboxContent(
-                address = activeAddress,
-                isConnected = state.isConnected,
-                copied = copiedAddress,
-                onNewBurner = onOpenSwitcher,
-                onCopyAddress = {
-                    if (activeAddress.isNotEmpty()) {
-                        clipboard.setText(AnnotatedString(activeAddress))
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        copiedAddress = true
-                    }
-                },
-            )
-        } else {
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val hero = state.heroCodeMessage
-                val remaining = if (hero != null) {
-                    state.messages.filterNot { it.id == hero.id }
-                } else {
-                    state.messages
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 28.dp),
-                ) {
-                    // "Inbox" + "3 unread" header row
-                    item(key = "inbox-header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 12.dp, bottom = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Inbox",
-                                color = palette.textPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            if (state.unreadCount > 0) {
-                                Text(
-                                    text = "${state.unreadCount} unread",
-                                    color = palette.textSecondary,
-                                    fontSize = 13.5.sp,
-                                )
-                            }
-                        }
-                    }
-
-                    if (hero != null) {
-                        item(key = "hero-${hero.id}") {
-                            HeroCodeEmailCard(
-                                message = hero,
-                                copied = copiedCodeId == hero.id,
-                                onOpen = { onOpenMessage(hero.id) },
-                                onCopyCode = {
-                                    hero.detectedCode?.let { code ->
-                                        clipboard.setText(AnnotatedString(code.raw))
-                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        copiedCodeId = hero.id
-                                    }
-                                },
-                                modifier = Modifier
-                                    .padding(horizontal = 14.dp)
-                                    .padding(bottom = 12.dp),
-                            )
-                        }
-                    }
-
-                    items(remaining, key = { it.id }) { msg ->
-                        InboxEmailRow(
-                            message = msg,
-                            onClick = { onOpenMessage(msg.id) },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -430,6 +434,8 @@ private fun EmptyInboxContent(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
+            // Room for the floating address bar.
+            .padding(bottom = 76.dp)
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

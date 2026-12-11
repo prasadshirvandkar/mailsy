@@ -119,10 +119,7 @@ private fun MailsyRootApp(
                     SettingsScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
-                        onOpenBurners = {
-                            navController.popBackStack()
-                            showBurnerSheet = true
-                        },
+                        onOpenBurners = { showBurnerSheet = true },
                         onAddGmailOrImap = { showNotAvailableSheet = true },
                         onSelectRefreshInterval = { viewModel.setRefreshInterval(it) },
                         onToggleBlockRemoteImages = { viewModel.setBlockRemoteImages(it) },
