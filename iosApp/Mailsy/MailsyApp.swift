@@ -105,7 +105,7 @@ struct MailsyRootView: View {
                 .padding(.vertical, 12)
                 .background(activePalette.surfaceRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .padding(.horizontal, 16)
-                .padding(.bottom, 18)
+                .padding(.bottom, 74) // clears Home's floating address bar
             }
         }
         .tint(activePalette.textPrimary)

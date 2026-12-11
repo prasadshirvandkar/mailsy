@@ -18,8 +18,6 @@ struct HomeView: View {
         let isEmpty = state.messages.isEmpty
 
         VStack(spacing: 0) {
-            topAddressBar(address: activeAddress, showCopyButton: !isEmpty)
-
             if isEmpty {
                 emptyInboxContent(address: activeAddress)
             } else {
@@ -59,76 +57,83 @@ struct HomeView: View {
                 .refreshable { onRefresh() }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            bottomAddressBar(address: activeAddress, showCopyButton: !isEmpty)
+        }
         .background(tide.background.ignoresSafeArea())
     }
 
+    /// Floating Liquid Glass bar above the home indicator: active burner, copy, settings.
     @ViewBuilder
-    private func topAddressBar(address: String, showCopyButton: Bool) -> some View {
-        HStack(spacing: 10) {
-            Button(action: onOpenSwitcher) {
-                HStack(spacing: 8) {
-                    ListeningDotView(isConnected: state.isConnected, dotSize: 7, showHalo: true)
+    private func bottomAddressBar(address: String, showCopyButton: Bool) -> some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button(action: onOpenSwitcher) {
+                    HStack(spacing: 8) {
+                        ListeningDotView(isConnected: state.isConnected, dotSize: 7, showHalo: true)
 
-                    Text(state.isConnected ? address : "Offline · \(address)")
-                        .font(.system(size: 13.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(tide.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    if state.unreadCount > 0 && showCopyButton {
-                        Text("\(state.unreadCount)")
-                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(state.isConnected ? address : "Offline · \(address)")
+                            .font(.system(size: 13.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(tide.textPrimary)
-                            .frame(width: 22, height: 22)
-                            .background(tide.accentBadgeBg, in: Circle())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        Spacer(minLength: 0)
+
+                        if state.unreadCount > 0 && showCopyButton {
+                            Text("\(state.unreadCount)")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(tide.textPrimary)
+                                .frame(width: 22, height: 22)
+                                .background(tide.accentBadgeBg, in: Circle())
+                        }
+
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tide.textSecondary)
                     }
-
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tide.textSecondary)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 48)
-                .frame(maxWidth: showCopyButton ? .infinity : nil, alignment: .leading)
-                .background(tide.surfaceCard, in: Capsule())
-                .overlay(Capsule().strokeBorder(tide.border, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            if !showCopyButton {
-                Spacer()
-            }
-
-            if showCopyButton {
-                Button {
-                    copyToClipboard(address)
-                    withAnimation(.bouncy) { copiedAddress = true }
-                    Task {
-                        try? await Task.sleep(nanoseconds: 1_800_000_000)
-                        withAnimation(.smooth) { copiedAddress = false }
-                    }
-                } label: {
-                    Image(systemName: copiedAddress ? "checkmark" : "square.on.square")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(copiedAddress ? tide.onLive : tide.onAccent)
-                        .frame(width: 44, height: 44)
-                        .background(copiedAddress ? tide.live : tide.accent, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(copiedAddress ? "Address copied" : "Copy address")
-            }
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityLabel("Switch burner, \(address)")
 
-            Button(action: onOpenSettings) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(tide.textSecondary)
-                    .frame(width: 44, height: 44)
+                if showCopyButton {
+                    Button {
+                        copyToClipboard(address)
+                        withAnimation(.bouncy) { copiedAddress = true }
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_800_000_000)
+                            withAnimation(.smooth) { copiedAddress = false }
+                        }
+                    } label: {
+                        Image(systemName: copiedAddress ? "checkmark" : "square.on.square")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(copiedAddress ? tide.onLive : tide.onAccent)
+                            .frame(width: 52, height: 52)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(copiedAddress ? tide.live : tide.accent).interactive(), in: .circle)
+                    .accessibilityLabel(copiedAddress ? "Address copied" : "Copy address")
+                }
+
+                Button(action: onOpenSettings) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(tide.textPrimary)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Settings")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
