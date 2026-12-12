@@ -13,6 +13,13 @@ targets:
     platform: iOS
     sources:
       - path: Mailsy
+    info:
+      path: Mailsy/Info.plist
+      properties:
+        # mailsy:// lets another app ask for a burner (Views/BurnerRequestView.swift).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.mailsy.ios
+            CFBundleURLSchemes: [mailsy]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.mailsy.ios

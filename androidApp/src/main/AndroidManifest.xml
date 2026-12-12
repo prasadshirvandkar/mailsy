@@ -19,5 +19,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Another app asking for a burner (Drift's "Burner Email"): it asks the person first,
+             then returns only the address. Started for a result; see BurnerRequestActivity. -->
+        <activity
+            android:name=".handoff.BurnerRequestActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="app.mailsy.action.NEW_BURNER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

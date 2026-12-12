@@ -35,3 +35,10 @@ open Mailsy.xcodeproj
 
 ## Switching Between Sample Data & Live `mail.tm`
 By default, the app launches with `FakeMailProvider` populated with the exact sample accounts and verification code (`482 910`) from the Tide screenshots. Toggle **"Use live mail.tm server"** in **Settings** to create real disposable addresses and receive live emails via `https://api.mail.tm`.
+
+## Burners for other apps
+
+Another app, such as the Drift browser, can ask Mailsy for a fresh burner. Mailsy asks you first. It then returns **only the address**, labelled with what it's for (usually the site). The password and token stay in Mailsy, and the mail, verification codes included, arrives in Mailsy's inbox.
+
+- **Android:** start `app.mailsy.action.NEW_BURNER` for a result, with an optional `app.mailsy.extra.LABEL`. The answer is `RESULT_OK` with `app.mailsy.extra.ADDRESS`, or `RESULT_CANCELED`. Callers on Android 11+ declare the action under `<queries>`. Requests not started for a result are turned away. (`handoff/BurnerRequestActivity.kt`)
+- **iOS:** open `mailsy://x-callback-url/new-burner?label=…&x-source=…&x-success=…&x-cancel=…`. Mailsy opens `x-success` with `address=…` added, or `x-cancel`. Answers go only to app URL schemes, never to `http(s)`. Callers list `mailsy` under `LSApplicationQueriesSchemes`. (`Views/BurnerRequestView.swift`)

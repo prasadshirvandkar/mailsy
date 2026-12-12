@@ -54,6 +54,9 @@ data class InboxUiState(
         get() = messages.firstOrNull { !it.seen && it.detectedCode != null }
 }
 
+/** Longest label kept for a burner made for another app. */
+private const val MAX_LABEL = 60
+
 class InboxViewModel(
     private val fakeProvider: FakeMailProvider = FakeMailProvider(),
     private val liveProvider: MailTmProvider = MailTmProvider(),
@@ -74,6 +77,7 @@ class InboxViewModel(
 
     private var disposeJob: Job? = null
     private var pollingJob: Job? = null
+    private var initialLoad: Job? = null
 
     private val activeProvider: MailProvider
         get() = if (_state.value.useRealMailTm) liveProvider else fakeProvider
@@ -99,7 +103,7 @@ class InboxViewModel(
     }
 
     private fun loadInitialData() {
-        scope.launch {
+        initialLoad = scope.launch {
             _state.update { it.copy(isRefreshing = true, errorMessage = null) }
             try {
                 val provider = activeProvider
@@ -193,6 +197,43 @@ class InboxViewModel(
                         burnerCreationError = e.message ?: "Could not create burner.",
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * A burner another app asked for (Drift's "Burner Email", say), after the person confirmed it.
+     * It gets a generated name, is labelled with what it is for (usually the site's host), joins
+     * the list and becomes the active inbox, so the code that arrives is the first thing Mailsy
+     * shows. Only the address goes back to the app: the password and token stay here.
+     *
+     * Waits for the first load, so the new burner can't be overwritten by the restored list.
+     * [onResult] gets the address, or null and a message to show.
+     */
+    fun createBurnerForApp(label: String?, onResult: (address: String?, error: String?) -> Unit) {
+        val cleanLabel = label?.trim()?.take(MAX_LABEL)?.takeIf { it.isNotEmpty() }
+        scope.launch {
+            initialLoad?.join()
+            _state.update { it.copy(isCreatingBurner = true, burnerCreationError = null) }
+            try {
+                val provider = activeProvider
+                val domain = _state.value.domains.firstOrNull()
+                    ?: provider.domains().also { loaded -> _state.update { it.copy(domains = loaded) } }.first()
+                val created = createFirstBurner(provider, domain).copy(label = cleanLabel)
+                if (cleanLabel != null && provider === liveProvider) liveProvider.saveLabel(created.id, cleanLabel)
+                _state.update { current ->
+                    current.copy(
+                        accounts = listOf(created) + current.accounts.filterNot { it.id == created.id },
+                        activeAccount = created,
+                        messages = emptyList(),
+                        selectedMessage = null,
+                        isCreatingBurner = false,
+                    )
+                }
+                onResult(created.address, null)
+            } catch (e: Throwable) {
+                _state.update { it.copy(isCreatingBurner = false) }
+                onResult(null, "Couldn't create a burner. Check your connection and try again.")
             }
         }
     }

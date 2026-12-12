@@ -35,6 +35,8 @@ struct MailsyRootView: View {
     @State private var path: [Route] = []
     @State private var showBurnerSheet = false
     @State private var showNotAvailableSheet = false
+    @State private var burnerRequest: BurnerRequest?
+    @Environment(\.openURL) private var openURL
 
     private var activePalette: TidePalette {
         switch uiState.themeMode {
@@ -165,6 +167,32 @@ struct MailsyRootView: View {
             .background(activePalette.surfaceCard.ignoresSafeArea())
             .presentationDetents([.height(220)])
             .presentationDragIndicator(.visible)
+        }
+        // Another app asking for a burner (see BurnerRequest).
+        .onOpenURL { url in
+            if let request = BurnerRequest.parse(url) { burnerRequest = request }
+        }
+        .sheet(item: $burnerRequest, onDismiss: nil) { request in
+            BurnerRequestView(
+                request: request,
+                onCreate: { done in
+                    viewModel.createBurnerForApp(label: request.label) { address, error in
+                        if let address, let back = request.successURL(address: address) {
+                            burnerRequest = nil
+                            openURL(back)
+                        } else {
+                            done(error ?? "Couldn't create a burner.")
+                        }
+                    }
+                },
+                onCancel: {
+                    burnerRequest = nil
+                    if let cancel = request.cancel { openURL(cancel) }
+                }
+            )
+            .presentationDetents([.height(300)])
+            .presentationDragIndicator(.visible)
+            .environment(\.tide, activePalette)
         }
         .task {
             for await next in viewModel.state {
